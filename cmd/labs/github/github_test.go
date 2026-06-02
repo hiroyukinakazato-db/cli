@@ -1,6 +1,8 @@
 package github
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -83,4 +85,40 @@ func TestParseNextLink(t *testing.T) {
 			assert.Equal(t, tt.expected, result)
 		})
 	}
+}
+
+func TestGetPagedBytesSetsAuthorizationHeaderFromToken(t *testing.T) {
+	var authHeader string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authHeader = r.Header.Get("Authorization")
+		_, err := w.Write([]byte(`[{"tag_name": "v1.2.3"}]`))
+		assert.NoError(t, err)
+	}))
+	defer server.Close()
+
+	t.Setenv("GITHUB_TOKEN", "secret-token")
+
+	ctx := WithApiOverride(t.Context(), server.URL)
+	r := NewReleaseCache("databricks", "cli", t.TempDir(), false)
+	_, err := r.Load(ctx)
+	assert.NoError(t, err)
+	assert.Equal(t, "Bearer secret-token", authHeader)
+}
+
+func TestGetPagedBytesOmitsAuthorizationHeaderWithoutToken(t *testing.T) {
+	var hasAuthHeader bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, hasAuthHeader = r.Header["Authorization"]
+		_, err := w.Write([]byte(`[{"tag_name": "v1.2.3"}]`))
+		assert.NoError(t, err)
+	}))
+	defer server.Close()
+
+	t.Setenv("GITHUB_TOKEN", "")
+
+	ctx := WithApiOverride(t.Context(), server.URL)
+	r := NewReleaseCache("databricks", "cli", t.TempDir(), false)
+	_, err := r.Load(ctx)
+	assert.NoError(t, err)
+	assert.False(t, hasAuthHeader)
 }

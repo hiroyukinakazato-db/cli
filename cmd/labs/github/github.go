@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/databricks/cli/libs/log"
@@ -59,6 +60,14 @@ func getPagedBytes(ctx context.Context, method, url string, body io.Reader) (*pa
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, body)
 	if err != nil {
 		return nil, err
+	}
+	// Authenticate GitHub API requests when a token is available. Unauthenticated
+	// requests share a low, IP-based rate limit (and are blocked entirely in some
+	// locked-down network environments), so honoring GITHUB_TOKEN keeps `databricks
+	// labs` commands working in CI and behind egress proxies. When the variable is
+	// unset the behavior is unchanged.
+	if token := os.Getenv("GITHUB_TOKEN"); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
